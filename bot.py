@@ -4,7 +4,10 @@ import requests
 import pandas as pd
 from datetime import datetime, timezone
 
-BASE = "https://fapi.binance.com"
+SOURCES = [
+    "https://fapi.binance.com/fapi/v1/klines",
+    "https://data-api.binance.vision/api/v3/klines",
+]
 SYMBOL = os.getenv("SYMBOL", "BTCUSDT")
 INTERVAL = os.getenv("INTERVAL", "5m")
 LIMIT = int(os.getenv("KLINE_LIMIT", "300"))
@@ -29,8 +32,17 @@ def send_telegram(message):
     r.raise_for_status()
 
 def candles():
-    raw = get_json(f"{BASE}/fapi/v1/klines",
-                   {"symbol": SYMBOL, "interval": INTERVAL, "limit": LIMIT})
+    raw, last_err = None, None
+    for url in SOURCES:
+        try:
+            raw = get_json(url, {"symbol": SYMBOL, "interval": INTERVAL, "limit": LIMIT})
+            print("Candles via:", url)
+            break
+        except Exception as e:
+            last_err = e
+            print("Falha em", url, "->", e)
+    if raw is None:
+        raise RuntimeError(f"Nenhuma fonte de candles respondeu: {last_err}")
     cols = ["open_time","open","high","low","close","volume","close_time",
             "quote_volume","trades","taker_buy_base","taker_buy_quote","ignore"]
     df = pd.DataFrame(raw, columns=cols)
@@ -49,7 +61,7 @@ def add_indicators(df):
     gain, loss = delta.clip(lower=0), -delta.clip(upper=0)
     avg_gain = gain.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
     avg_loss = loss.ewm(alpha=1/14, adjust=False, min_periods=14).mean()
-    rs = avg_gain / avg_loss.replace(0, pd.NA)
+    rs = avg_gain / avg_loss.replace(0, float("nan"))
     d["rsi"] = 100 - (100 / (1 + rs))
     prev = d.close.shift(1)
     tr = pd.concat([(d.high-d.low), (d.high-prev).abs(),
@@ -59,12 +71,12 @@ def add_indicators(df):
     typical = (d.high + d.low + d.close) / 3
     day = d.open_time.dt.date
     pv = typical * d.volume
-    d["vwap"] = pv.groupby(day).cumsum() / d.volume.groupby(day).cumsum().replace(0, pd.NA)
+    d["vwap"] = pv.groupby(day).cumsum() / d.volume.groupby(day).cumsum().replace(0, float("nan"))
     d["vol_sma20"] = d.volume.rolling(20).mean()
-    d["taker_buy_ratio"] = d.taker_buy_base / d.volume.replace(0, pd.NA)
+    d["taker_buy_ratio"] = d.taker_buy_base / d.volume.replace(0, float("nan"))
     # Simple candle patterns and previous-session liquidity levels
     body = (d.close-d.open).abs()
-    rng = (d.high-d.low).replace(0, pd.NA)
+    rng = (d.high-d.low).replace(0, float("nan"))
     lower_wick = d[["open","close"]].min(axis=1) - d.low
     upper_wick = d.high - d[["open","close"]].max(axis=1)
     d["bull_rejection"] = (lower_wick > body*1.5) & (d.close > d.open)
@@ -136,11 +148,13 @@ def main():
         stop, target = entry + 1.5*atr, entry - 2.0*atr
     else:
         stop = target = None
+    levels = ("" if stop is None else
+              f"Stop teórico: {stop:.2f}\nTake profit teórico: {target:.2f}\n")
     msg = (f"BTC AI DAY TRADE V3 | {SYMBOL}\n"
            f"Intervalo: {INTERVAL}\nSinal: {side} | Pontuação: {score}/100\n"
            f"Fechamento: {entry:.2f}\nRSI: {row.rsi:.1f} | ATR: {atr:.2f}\n"
            f"VWAP: {row.vwap:.2f}\n"
-           f"Stop teórico: {stop:.2f}\nTake profit teórico: {target:.2f}\n"
+           f"{levels}"
            f"Confirmações: {', '.join(reasons) if reasons else 'Nenhuma'}\n"
            "Apenas pesquisa/simulação; não é recomendação nem ordem.")
     print(msg)
