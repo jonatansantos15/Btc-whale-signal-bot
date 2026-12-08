@@ -1,16 +1,21 @@
-name: BTC Whale Monitor
+
+name: BTC AI Day Trade
 
 on:
   workflow_dispatch:
   schedule:
     - cron: "*/5 * * * *"
 
+concurrency:
+  group: btc-ai-day-trade
+  cancel-in-progress: true
+
 jobs:
   monitor:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Baixar código
+      - name: Baixar codigo
         uses: actions/checkout@v4
 
       - name: Configurar Python
@@ -18,13 +23,13 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Instalar dependências
+      - name: Instalar dependencias
         run: pip install -r requirements.txt
 
-      - name: Executar monitor
+      - name: Executar analise BTC
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          MIN_BTC: "100"
-          CHECK_SECONDS: "10"
+          SYMBOL: BTCUSDT
+          INTERVAL: 5m
         run: python -u bot.py
