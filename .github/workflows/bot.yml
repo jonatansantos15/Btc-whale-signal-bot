@@ -34,3 +34,4 @@ jobs:
           SYMBOL: BTCUSDT
           INTERVAL: 5m
         run: python -u bot.py
+
