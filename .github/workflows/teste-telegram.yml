@@ -1,0 +1,19 @@
+name: Teste Telegram
+
+on:
+  workflow_dispatch:
+
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Enviar mensagem de teste
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          curl -sS --fail-with-body \
+            -d "chat_id=${TELEGRAM_CHAT_ID}" \
+            -d "text=✅ Teste do BTC AI Day Trade: Telegram funcionando!" \
+            "https://api.telegram.org/bot${TELEGRAM_TOKEN}/sendMessage"
