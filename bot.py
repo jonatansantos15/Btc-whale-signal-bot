@@ -158,10 +158,10 @@ def main():
            f"Confirmações: {', '.join(reasons) if reasons else 'Nenhuma'}\n"
            "Apenas pesquisa/simulação; não é recomendação nem ordem.")
     print(msg)
-    if side in ("LONG", "SHORT"):
-        send_telegram(msg)
-    else:
+    if side not in ("LONG", "SHORT"):
         print("Sinal NEUTRO: nada enviado ao Telegram.")
+        return
+    send_telegram(msg)
     try:
         whales = whale_alert()
         if whales:
