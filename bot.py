@@ -1,4 +1,5 @@
 import os
+import json
 import time
 import requests
 import pandas as pd
@@ -15,6 +16,10 @@ MIN_BTC = float(os.getenv("MIN_BTC", "100"))
 TELEGRAM_TOKEN = os.getenv("TELEGRAM_TOKEN", "")
 TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
 TIMEOUT = 20
+STATE_FILE = os.getenv("STATE_FILE", "state.json")
+MAX_TRADE_HOURS = float(os.getenv("MAX_TRADE_HOURS", "24"))
+SL_ATR = float(os.getenv("SL_ATR", "2.0"))   # distância do stop, em ATRs
+RR = float(os.getenv("RR", "3"))             # alvo = RR x distância do stop (1:3)
 
 def get_json(url, params=None):
     r = requests.get(url, params=params, timeout=TIMEOUT,
@@ -134,18 +139,90 @@ def whale_alert():
             large.append((btc, tx.get("txid", "")))
     return sorted(large, reverse=True)[:3]
 
+def load_state():
+    try:
+        with open(STATE_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, ValueError):
+        return {}
+
+def save_state(state):
+    with open(STATE_FILE, "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
+
+def check_trade(df, tr):
+    """Confere se a operação aberta bateu no stop ou no alvo.
+    Retorna (status, preço, horário, ambíguo) ou None se segue aberta."""
+    opened = pd.Timestamp(tr["opened_at"])
+    is_long = tr["side"] == "LONG"
+    for _, c in df[df.open_time > opened].iterrows():
+        hit_stop = c.low <= tr["stop"] if is_long else c.high >= tr["stop"]
+        hit_tp = c.high >= tr["target"] if is_long else c.low <= tr["target"]
+        if hit_stop:  # se stop e alvo na mesma vela, conta como stop (conservador)
+            return "STOP", tr["stop"], c.open_time, bool(hit_tp)
+        if hit_tp:
+            return "TP", tr["target"], c.open_time, False
+    age_h = (datetime.now(timezone.utc) - opened).total_seconds() / 3600
+    if age_h >= MAX_TRADE_HOURS:
+        return "TEMPO", float(df.close.iloc[-1]), df.open_time.iloc[-1], False
+    return None
+
+def result_numbers(tr, price):
+    s = 1 if tr["side"] == "LONG" else -1
+    pct = s * (price - tr["entry"]) / tr["entry"] * 100
+    r = s * (price - tr["entry"]) / abs(tr["entry"] - tr["stop"])
+    return pct, r
+
+def close_message(tr, status, price, when, ambiguous):
+    pct, r = result_numbers(tr, price)
+    titles = {"TP": "✅ TAKE PROFIT atingido", "STOP": "🛑 STOP LOSS atingido",
+              "TEMPO": "⏱ Operação encerrada por tempo"}
+    mins = max(int((when - pd.Timestamp(tr["opened_at"])).total_seconds() // 60), 0)
+    msg = (f"{titles[status]} | {SYMBOL}\n"
+           f"{tr['side']} | Entrada: {tr['entry']:.2f}\n"
+           f"Saída: {price:.2f}\n"
+           f"Resultado: {pct:+.2f}% ({r:+.2f}R), sem custos\n"
+           f"Duração: {mins // 60}h{mins % 60:02d}min")
+    if ambiguous:
+        msg += "\nObs.: stop e alvo na mesma vela de 5m; contado como stop."
+    return msg + "\nApenas pesquisa/simulação; não é recomendação nem ordem."
+
 def main():
     print(f"BTC AI DAY TRADE V3 | {SYMBOL} | {INTERVAL} | {datetime.now(timezone.utc).isoformat()}")
     df = add_indicators(candles())
     if len(df) < 205:
         raise RuntimeError("Histórico insuficiente para EMA200; aumente KLINE_LIMIT.")
+    state = load_state()
+
+    # 1) Se há operação aberta, só acompanha até bater stop/alvo (uma posição por vez).
+    tr = state.get("open")
+    if tr:
+        res = check_trade(df, tr)
+        if res is None:
+            print(f"Operação {tr['side']} aberta desde {tr['opened_at']} "
+                  f"(entrada {tr['entry']:.2f}, stop {tr['stop']:.2f}, alvo {tr['target']:.2f}). Aguardando.")
+            return
+        status, price, when, ambiguous = res
+        msg = close_message(tr, status, price, when, ambiguous)
+        print(msg)
+        send_telegram(msg)
+        pct, r = result_numbers(tr, price)
+        hist = state.get("history", [])
+        hist.append({**tr, "status": status, "exit": price,
+                     "exit_time": pd.Timestamp(when).isoformat(),
+                     "pct": round(pct, 3), "r": round(r, 3)})
+        state["history"], state["open"] = hist[-200:], None
+        save_state(state)
+        return
+
+    # 2) Sem operação aberta: procura novo sinal.
     row, side, score, reasons = score_last(df)
     atr = float(row.atr) if pd.notna(row.atr) else 0.0
     entry = float(row.close)
     if side == "LONG":
-        stop, target = entry - 1.5*atr, entry + 2.0*atr
+        stop, target = entry - SL_ATR*atr, entry + SL_ATR*RR*atr
     elif side == "SHORT":
-        stop, target = entry + 1.5*atr, entry - 2.0*atr
+        stop, target = entry + SL_ATR*atr, entry - SL_ATR*RR*atr
     else:
         stop = target = None
     levels = ("" if stop is None else
@@ -156,12 +233,16 @@ def main():
            f"VWAP: {row.vwap:.2f}\n"
            f"{levels}"
            f"Confirmações: {', '.join(reasons) if reasons else 'Nenhuma'}\n"
+           "Vou avisar quando bater o stop ou o alvo.\n"
            "Apenas pesquisa/simulação; não é recomendação nem ordem.")
     print(msg)
     if side not in ("LONG", "SHORT"):
         print("Sinal NEUTRO: nada enviado ao Telegram.")
         return
     send_telegram(msg)
+    state["open"] = {"side": side, "entry": entry, "stop": stop, "target": target,
+                     "score": int(score), "opened_at": row.open_time.isoformat()}
+    save_state(state)
     try:
         whales = whale_alert()
         if whales:
