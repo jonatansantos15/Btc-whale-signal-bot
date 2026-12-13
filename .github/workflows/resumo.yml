@@ -1,0 +1,39 @@
+name: Resumo e contexto
+
+on:
+  workflow_dispatch:
+    inputs:
+      comando:
+        description: "O que enviar ao Telegram"
+        type: choice
+        default: resumo
+        options:
+          - resumo
+          - contexto
+
+jobs:
+  enviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Baixar codigo
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt
+
+      - name: Enviar
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          SYMBOL: BTCUSDT
+          INTERVAL: 5m
+          COMANDO: ${{ inputs.comando }}
+        run: python -u bot.py "$COMANDO"
