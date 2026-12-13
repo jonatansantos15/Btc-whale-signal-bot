@@ -144,6 +144,87 @@ def whale_alert():
             large.append((btc, tx.get("txid", "")))
     return sorted(large, reverse=True)[:3]
 
+HL_INFO = "https://api.hyperliquid.xyz/info"
+HL_BOARD = "https://stats-data.hyperliquid.xyz/Mainnet/leaderboard"
+HL_WALLETS = int(os.getenv("HL_WALLETS", "25"))                # quantas carteiras acompanhar
+HL_MIN_EQUITY = float(os.getenv("HL_MIN_EQUITY", "1000000"))   # patrimônio mínimo da carteira (US$)
+
+def hl_post(body):
+    r = requests.post(HL_INFO, json=body, timeout=TIMEOUT)
+    r.raise_for_status()
+    return r.json()
+
+def top_wallets(state):
+    """Carteiras de maior lucro em 30 dias (ranking público da Hyperliquid); atualiza 1x por dia."""
+    w = state.get("wallets") or {}
+    try:
+        age_h = (datetime.now(timezone.utc) - pd.Timestamp(w["updated"])).total_seconds() / 3600
+    except Exception:
+        age_h = 1e9
+    if age_h < 24 and w.get("list"):
+        return w["list"]
+    r = requests.get(HL_BOARD, timeout=60)
+    r.raise_for_status()
+    data = r.json()
+    rows = data["leaderboardRows"] if isinstance(data, dict) else data
+    ranked = []
+    for x in rows:
+        try:
+            equity = float(x["accountValue"])
+            pnl = float(dict(x["windowPerformances"])["month"]["pnl"])
+            addr = x["ethAddress"]
+        except Exception:
+            continue
+        if equity >= HL_MIN_EQUITY and pnl > 0:
+            ranked.append((pnl, addr))
+    ranked.sort(reverse=True)
+    lst = [a for _, a in ranked[:HL_WALLETS]]
+    if lst:
+        state["wallets"] = {"updated": datetime.now(timezone.utc).isoformat(), "list": lst}
+    return lst
+
+def btc_position(addr):
+    st = hl_post({"type": "clearinghouseState", "user": addr})
+    for p in st.get("assetPositions", []):
+        pos = p.get("position", {})
+        if pos.get("coin") == "BTC" and float(pos.get("szi", 0)) != 0:
+            return {"addr": addr, "side": "LONG" if float(pos["szi"]) > 0 else "SHORT",
+                    "usd": abs(float(pos.get("positionValue", 0))),
+                    "entry": float(pos["entryPx"]) if pos.get("entryPx") else 0.0}
+    return None
+
+def hl_context(state):
+    """Bloco de contexto da Hyperliquid para o alerta. Nunca derruba o robô: se falhar, volta vazio."""
+    lines = ["Hyperliquid (contexto, não é sinal):"]
+    try:
+        bids, asks = hl_post({"type": "l2Book", "coin": "BTC"})["levels"]
+        b, a = sum(float(x["sz"]) for x in bids), sum(float(x["sz"]) for x in asks)
+        meta, ctxs = hl_post({"type": "metaAndAssetCtxs"})
+        fund = float(ctxs[[u["name"] for u in meta["universe"]].index("BTC")]["funding"]) * 100
+        lines.append(f"Livro: {b / (a + b) * 100:.0f}% compradores | Funding: {fund:+.4f}%/h")
+    except Exception as e:
+        print("Aviso: livro/funding da Hyperliquid indisponível:", e)
+    try:
+        addrs, found, checked = top_wallets(state), [], 0
+        for ad in addrs:
+            try:
+                p = btc_position(ad)
+            except Exception:
+                continue
+            checked += 1
+            if p:
+                found.append(p)
+        if checked:
+            n_long = sum(1 for p in found if p["side"] == "LONG")
+            lines.append(f"Carteiras top (lucro 30d): {n_long} long | {len(found) - n_long} short | "
+                         f"{checked - len(found)} sem BTC")
+            for p in sorted(found, key=lambda p: -p["usd"])[:5]:
+                lines.append(f"• {p['side']} ${p['usd'] / 1e6:.1f}M | entrada {p['entry']:,.0f} | "
+                             f"{p['addr'][:6]}…{p['addr'][-4:]}")
+    except Exception as e:
+        print("Aviso: carteiras da Hyperliquid indisponíveis:", e)
+    return "\n".join(lines) if len(lines) > 1 else ""
+
 def load_state():
     try:
         with open(STATE_FILE, encoding="utf-8") as f:
@@ -239,6 +320,11 @@ def summary_text(state):
     return "\n".join(lines)
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "contexto":
+        text = hl_context(load_state()) or "Hyperliquid indisponível agora."
+        print(text)
+        send_telegram(text)
+        return
     if len(sys.argv) > 1 and sys.argv[1] == "resumo":
         text = summary_text(load_state())
         print(text)
@@ -286,12 +372,15 @@ def main():
         levels = (f"Stop teórico: {stop:.2f}\nTake profit teórico: {target:.2f}\n"
                   f"Risco: ${RISK_USD:.2f} ({RISK_PCT:g}% da banca de ${BANCA_USD:g})\n"
                   f"Posição para esse risco: ${notional:,.0f} (≈{notional / BANCA_USD:.1f}x a banca)\n")
+    ctx = hl_context(state) if side in ("LONG", "SHORT") else ""
+    ctx = ctx + "\n" if ctx else ""
     msg = (f"BTC AI DAY TRADE V3 | {SYMBOL}\n"
            f"Intervalo: {INTERVAL}\nSinal: {side} | Pontuação: {score}/100\n"
            f"Fechamento: {entry:.2f}\nRSI: {row.rsi:.1f} | ATR: {atr:.2f}\n"
            f"VWAP: {row.vwap:.2f}\n"
            f"{levels}"
            f"Confirmações: {', '.join(reasons) if reasons else 'Nenhuma'}\n"
+           f"{ctx}"
            "Vou avisar quando bater o stop ou o alvo.\n"
            "Apenas pesquisa/simulação; não é recomendação nem ordem.")
     print(msg)
