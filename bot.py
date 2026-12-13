@@ -1,4 +1,5 @@
 import os
+import sys
 import json
 import time
 import requests
@@ -20,6 +21,10 @@ STATE_FILE = os.getenv("STATE_FILE", "state.json")
 MAX_TRADE_HOURS = float(os.getenv("MAX_TRADE_HOURS", "24"))
 SL_ATR = float(os.getenv("SL_ATR", "2.0"))   # distância do stop, em ATRs
 RR = float(os.getenv("RR", "3"))             # alvo = RR x distância do stop (1:3)
+BANCA_USD = float(os.getenv("BANCA_USD", "70"))   # sua banca (simulada)
+RISK_PCT = float(os.getenv("RISK_PCT", "2"))      # % da banca arriscada por operação
+RISK_USD = BANCA_USD * RISK_PCT / 100             # $ perdidos se bater o stop
+FEE_PCT = float(os.getenv("FEE_PCT", "0.1"))   # custo por lado (%), descontado do resultado
 
 def get_json(url, params=None):
     r = requests.get(url, params=params, timeout=TIMEOUT,
@@ -167,27 +172,78 @@ def check_trade(df, tr):
         return "TEMPO", float(df.close.iloc[-1]), df.open_time.iloc[-1], False
     return None
 
-def result_numbers(tr, price):
-    s = 1 if tr["side"] == "LONG" else -1
-    pct = s * (price - tr["entry"]) / tr["entry"] * 100
-    r = s * (price - tr["entry"]) / abs(tr["entry"] - tr["stop"])
-    return pct, r
+def money(x):
+    return f"{'+' if x >= 0 else '-'}${abs(x):.2f}"
 
-def close_message(tr, status, price, when, ambiguous):
-    pct, r = result_numbers(tr, price)
+def result_numbers(tr, price):
+    """Resultado líquido de custos: (% , R, valor em $)."""
+    s = 1 if tr["side"] == "LONG" else -1
+    pct = s * (price - tr["entry"]) / tr["entry"] * 100 - 2 * FEE_PCT
+    risk_pct = abs(tr["entry"] - tr["stop"]) / tr["entry"] * 100
+    r = pct / risk_pct
+    return pct, r, r * RISK_USD
+
+def scoreboard(hist):
+    usd = [result_numbers(h, h["exit"])[2] for h in hist]
+    wins = sum(1 for u in usd if u > 0)
+    banca = BANCA_USD + sum(usd)
+    return (f"Placar: {wins} ganhas | {len(usd) - wins} perdidas | Saldo: {money(sum(usd))}\n"
+            f"Banca: ${BANCA_USD:g} -> ${banca:.2f} ({(banca / BANCA_USD - 1) * 100:+.1f}%)")
+
+def close_message(tr, status, price, when, ambiguous, board):
+    pct, r, usd = result_numbers(tr, price)
     titles = {"TP": "✅ TAKE PROFIT atingido", "STOP": "🛑 STOP LOSS atingido",
               "TEMPO": "⏱ Operação encerrada por tempo"}
     mins = max(int((when - pd.Timestamp(tr["opened_at"])).total_seconds() // 60), 0)
     msg = (f"{titles[status]} | {SYMBOL}\n"
            f"{tr['side']} | Entrada: {tr['entry']:.2f}\n"
            f"Saída: {price:.2f}\n"
-           f"Resultado: {pct:+.2f}% ({r:+.2f}R), sem custos\n"
-           f"Duração: {mins // 60}h{mins % 60:02d}min")
+           f"Resultado: {money(usd)} ({pct:+.2f}% | {r:+.2f}R), já com custos\n"
+           f"Duração: {mins // 60}h{mins % 60:02d}min\n"
+           f"{board}")
     if ambiguous:
         msg += "\nObs.: stop e alvo na mesma vela de 5m; contado como stop."
     return msg + "\nApenas pesquisa/simulação; não é recomendação nem ordem."
 
+def summary_text(state):
+    hist, tr = state.get("history", []), state.get("open")
+    lines = [f"📊 RESUMO DAS OPERAÇÕES | {SYMBOL}"]
+    if hist:
+        usd = [result_numbers(h, h["exit"])[2] for h in hist]
+        wins, losses = [u for u in usd if u > 0], [u for u in usd if u <= 0]
+        n = len(usd)
+        by = {k: sum(1 for h in hist if h["status"] == k) for k in ("TP", "STOP", "TEMPO")}
+        lines += [f"Total: {n} operações",
+                  f"Ganhadoras: {len(wins)} ({len(wins) / n * 100:.0f}%)",
+                  f"Perdedoras: {len(losses)} ({len(losses) / n * 100:.0f}%)",
+                  f"Take profit: {by['TP']} | Stop: {by['STOP']} | Por tempo: {by['TEMPO']}",
+                  f"Total ganho: {money(sum(wins))}",
+                  f"Total perdido: {money(sum(losses))}",
+                  f"Saldo: {money(sum(usd))}",
+                  f"Banca: ${BANCA_USD:g} -> ${BANCA_USD + sum(usd):.2f} "
+                  f"({sum(usd) / BANCA_USD * 100:+.1f}%)"]
+        if wins:
+            lines.append(f"Ganho médio: {money(sum(wins) / len(wins))}")
+        if losses:
+            lines.append(f"Perda média: {money(sum(losses) / len(losses))}")
+        if losses and sum(losses) < 0:
+            lines.append(f"Fator de lucro: {sum(wins) / abs(sum(losses)):.2f}")
+    else:
+        lines.append("Nenhuma operação encerrada ainda.")
+    if tr:
+        lines.append(f"Em aberto: {tr['side']} | entrada {tr['entry']:.2f} | "
+                     f"stop {tr['stop']:.2f} | alvo {tr['target']:.2f}")
+    lines.append(f"Base: banca de ${BANCA_USD:g}, risco de {RISK_PCT:g}% (${RISK_USD:.2f}) por operação; "
+                 f"custos de {FEE_PCT:g}% por lado já descontados.")
+    lines.append("Apenas pesquisa/simulação; não é recomendação nem ordem.")
+    return "\n".join(lines)
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "resumo":
+        text = summary_text(load_state())
+        print(text)
+        send_telegram(text)
+        return
     print(f"BTC AI DAY TRADE V3 | {SYMBOL} | {INTERVAL} | {datetime.now(timezone.utc).isoformat()}")
     df = add_indicators(candles())
     if len(df) < 205:
@@ -203,15 +259,14 @@ def main():
                   f"(entrada {tr['entry']:.2f}, stop {tr['stop']:.2f}, alvo {tr['target']:.2f}). Aguardando.")
             return
         status, price, when, ambiguous = res
-        msg = close_message(tr, status, price, when, ambiguous)
+        pct, r, usd = result_numbers(tr, price)
+        hist = (state.get("history", []) + [{**tr, "status": status, "exit": price,
+                "exit_time": pd.Timestamp(when).isoformat(), "pct": round(pct, 3),
+                "r": round(r, 3), "usd": round(usd, 2)}])[-200:]
+        msg = close_message(tr, status, price, when, ambiguous, scoreboard(hist))
         print(msg)
         send_telegram(msg)
-        pct, r = result_numbers(tr, price)
-        hist = state.get("history", [])
-        hist.append({**tr, "status": status, "exit": price,
-                     "exit_time": pd.Timestamp(when).isoformat(),
-                     "pct": round(pct, 3), "r": round(r, 3)})
-        state["history"], state["open"] = hist[-200:], None
+        state["history"], state["open"] = hist, None
         save_state(state)
         return
 
@@ -225,8 +280,12 @@ def main():
         stop, target = entry + SL_ATR*atr, entry - SL_ATR*RR*atr
     else:
         stop = target = None
-    levels = ("" if stop is None else
-              f"Stop teórico: {stop:.2f}\nTake profit teórico: {target:.2f}\n")
+    levels = ""
+    if stop is not None:
+        notional = RISK_USD / (abs(entry - stop) / entry)
+        levels = (f"Stop teórico: {stop:.2f}\nTake profit teórico: {target:.2f}\n"
+                  f"Risco: ${RISK_USD:.2f} ({RISK_PCT:g}% da banca de ${BANCA_USD:g})\n"
+                  f"Posição para esse risco: ${notional:,.0f} (≈{notional / BANCA_USD:.1f}x a banca)\n")
     msg = (f"BTC AI DAY TRADE V3 | {SYMBOL}\n"
            f"Intervalo: {INTERVAL}\nSinal: {side} | Pontuação: {score}/100\n"
            f"Fechamento: {entry:.2f}\nRSI: {row.rsi:.1f} | ATR: {atr:.2f}\n"
