@@ -1,5 +1,12 @@
 {
-  "open": null,
+  "open": {
+    "side": "LONG",
+    "entry": 44044.29,
+    "stop": 43803.677269368156,
+    "target": 44766.12819189553,
+    "score": 80,
+    "opened_at": "2026-12-16T23:50:00+00:00"
+  },
   "history": [
     {
       "side": "SHORT",
@@ -490,7 +497,7 @@
     }
   ],
   "wallets": {
-    "updated": "2026-12-15T23:31:18.936340+00:00",
+    "updated": "2026-12-16T23:55:48.669636+00:00",
     "list": [
       "0x87f9cd15f5050a9283b8896300f7c8cf69ece2cf",
       "0x7fdafde5cfb5465924316eced2d3715494c517d1",
@@ -500,23 +507,23 @@
       "0x218a65e21eddeece7a9df38c6bbdd89f692b7da2",
       "0x0b8aa35c28b7c6ab18f11dc168f437a8a69fd4f8",
       "0xfc27136e42af1732ddc9ce2605ea9bff1b959d9d",
+      "0xca4903c207a0df58bf37d4bc8bbc5210726f53c8",
       "0xb695651daa495f59dd2725c6fe98322d8b51a92d",
       "0x15a4f009bb324a3fb9e36137136b201e3fe0dfdb",
+      "0x856c35038594767646266bc7fd68dc26480e910d",
       "0xf5d81a135f756ca16544e53c20fc20643ec3ad53",
-      "0xca4903c207a0df58bf37d4bc8bbc5210726f53c8",
+      "0xfe7ce058edc7cfcde9ef8262ba51f8d4796ab7ae",
       "0xfc667adba8d4837586078f4fdcdc29804337ca06",
       "0x484bc1608211d0604bf70bae72792a56884562f8",
-      "0xfe7ce058edc7cfcde9ef8262ba51f8d4796ab7ae",
-      "0x659ddde484fd9dc313917d5de92a52b6a74a9d63",
-      "0x856c35038594767646266bc7fd68dc26480e910d",
-      "0xff4cd3826ecee12acd4329aada4a2d3419fc463c",
       "0xcf90cfecf74e631feea816d02e757c0c8e895c0e",
-      "0x024294c53a69c1e6b39810b3fac87385752fffa1",
+      "0x3dc908374e11623d8eb9f07dfc7a2e5e803a54b0",
       "0xaeaab54bbf65bfd6efed7d2eb68372298e3c2416",
-      "0xf517639a8872e756ac98d3c65507d2ebc25cc032",
-      "0xc926ddba8b7617dbc65712f20cf8e1b58b8598d3",
+      "0xff4cd3826ecee12acd4329aada4a2d3419fc463c",
+      "0x659ddde484fd9dc313917d5de92a52b6a74a9d63",
+      "0xd47587702a91731dc1089b5db0932cf820151a91",
       "0x4ba3979955f52158c0e4e3378b18985475182ce2",
-      "0xd47587702a91731dc1089b5db0932cf820151a91"
+      "0x6df99d59cdada18ade521e05edd5e6a2ec91b734",
+      "0x519c721de735f7c9e6146d167852e60d60496a47"
     ]
   }
 }
