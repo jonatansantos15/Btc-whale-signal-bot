@@ -1,5 +1,12 @@
 {
-  "open": null,
+  "open": {
+    "side": "LONG",
+    "entry": 46893.51,
+    "stop": 46713.93118714749,
+    "target": 47432.24643855754,
+    "score": 75,
+    "opened_at": "2026-12-19T05:10:00+00:00"
+  },
   "history": [
     {
       "side": "SHORT",
@@ -616,33 +623,33 @@
     }
   ],
   "wallets": {
-    "updated": "2026-12-18T01:31:21.097480+00:00",
+    "updated": "2026-12-19T05:16:00.522069+00:00",
     "list": [
+      "0xa822a9ceb6d6cb5b565bd10098abcfa9cf18d748",
       "0x7fdafde5cfb5465924316eced2d3715494c517d1",
       "0x87f9cd15f5050a9283b8896300f7c8cf69ece2cf",
       "0xdf954bbe619273a56e0cfa90dad8382195dc7d72",
       "0x45d26f28196d226497130c4bac709d808fed4029",
-      "0xecb63caa47c7c4e77f60f1ce858cf28dc2b82b00",
       "0x218a65e21eddeece7a9df38c6bbdd89f692b7da2",
-      "0x0b8aa35c28b7c6ab18f11dc168f437a8a69fd4f8",
       "0xb695651daa495f59dd2725c6fe98322d8b51a92d",
-      "0xfc27136e42af1732ddc9ce2605ea9bff1b959d9d",
-      "0xca4903c207a0df58bf37d4bc8bbc5210726f53c8",
+      "0xecb63caa47c7c4e77f60f1ce858cf28dc2b82b00",
+      "0x0b8aa35c28b7c6ab18f11dc168f437a8a69fd4f8",
+      "0x659ddde484fd9dc313917d5de92a52b6a74a9d63",
       "0x856c35038594767646266bc7fd68dc26480e910d",
       "0xfe7ce058edc7cfcde9ef8262ba51f8d4796ab7ae",
-      "0x484bc1608211d0604bf70bae72792a56884562f8",
-      "0x659ddde484fd9dc313917d5de92a52b6a74a9d63",
-      "0xaeaab54bbf65bfd6efed7d2eb68372298e3c2416",
-      "0xcf90cfecf74e631feea816d02e757c0c8e895c0e",
+      "0xfc27136e42af1732ddc9ce2605ea9bff1b959d9d",
       "0xc8b527864ef2ad6dc49de7e99943a3a76ad48891",
-      "0x3dc908374e11623d8eb9f07dfc7a2e5e803a54b0",
-      "0xfc667adba8d4837586078f4fdcdc29804337ca06",
-      "0xff4cd3826ecee12acd4329aada4a2d3419fc463c",
-      "0xd47587702a91731dc1089b5db0932cf820151a91",
+      "0xca4903c207a0df58bf37d4bc8bbc5210726f53c8",
       "0x6910c590d8503a1f3ef5ea9b64a5d7c7f3b5feda",
+      "0x9a80d88c21be60e870d07d852390e92d09223cf2",
+      "0xaeaab54bbf65bfd6efed7d2eb68372298e3c2416",
+      "0xe657c2b5c2c985f40d1dda3bab6b10220cf3f300",
+      "0xff4cd3826ecee12acd4329aada4a2d3419fc463c",
       "0x519c721de735f7c9e6146d167852e60d60496a47",
+      "0xc926ddba8b7617dbc65712f20cf8e1b58b8598d3",
       "0x7839e2f2c375dd2935193f2736167514efff9916",
-      "0x6df99d59cdada18ade521e05edd5e6a2ec91b734"
+      "0xcf90cfecf74e631feea816d02e757c0c8e895c0e",
+      "0x85ecf584f25db6f146718b86d493e33c5af72052"
     ]
   }
 }
