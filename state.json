@@ -1,5 +1,12 @@
 {
-  "open": null,
+  "open": {
+    "side": "LONG",
+    "entry": 50179.98,
+    "stop": 49977.704743126196,
+    "target": 50786.805770621424,
+    "score": 80,
+    "opened_at": "2026-12-27T18:00:00+00:00"
+  },
   "history": [
     {
       "side": "SHORT",
